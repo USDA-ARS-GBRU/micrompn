@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools", "setuptools-scm[toml]>=7.1.0"]
+requires = ["setuptools>=84.1.0", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 
@@ -12,16 +12,16 @@ authors = [
 description = "MicroMPN: Software to estimate Most Probable Number (MPN) bacterial abundance from microplates. " 
 
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 keywords = ["microbiology", "mpn"]
-license = {text = "CC0"}
+license = "CC0-1.0"
 classifiers = [
-    "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
     "Topic :: Scientific/Engineering :: Bio-Informatics",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
     "pandas",
@@ -32,11 +32,20 @@ dependencies = [
 ]
 dynamic = ["version"]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=9.0.3",
+    "flake8",
+]
+
 [project.scripts]
 micrompn = "micrompn:main"
 
 [tool.setuptools_scm]
-write_to = "micrompn/_version.py"
+version_file = "micrompn/_version.py"
 
 [tool.setuptools]
 packages = ['micrompn']
+
+[tool.setuptools.package-data]
+micrompn = ["data/**/*"]

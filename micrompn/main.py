@@ -87,7 +87,7 @@ def split_dataframe(df: pd.DataFrame) -> Tuple[List[pd.DataFrame], np.ndarray]:
     :rtype: Tuple[List[pd.DataFrame], pd.Series]
     """
     df['plate_sample'] = df["plate"] + '_' + df['sample'].astype(str)
-    unique_samples = df['plate_sample'].unique() # Get unique values in the 'plate_sample' column
+    unique_samples = np.asarray(df['plate_sample'].unique(), dtype=object) # Get unique values in the 'plate_sample' column
     list_of_dfs = []
     for sample in unique_samples:
         sample_df = df[df['plate_sample'] == sample] # Filter the dataframe by the unique sample
