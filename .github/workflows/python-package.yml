@@ -11,6 +11,15 @@ on:
     # Weekly run catches breakage from new upstream releases (numpy, pandas, ...)
     - cron: "17 6 * * 1"
   workflow_dispatch:
+    inputs:
+      python-versions:
+        description: 'Python versions to test, as a JSON list (e.g. ["3.12"] for a quick run)'
+        type: string
+        default: '["3.10", "3.11", "3.12", "3.13", "3.14"]'
+      run-build-check:
+        description: "Also build the sdist/wheel and smoke-test the installed wheel"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -26,7 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        # Manual runs can override the list; every other trigger uses the full set.
+        python-version: ${{ fromJSON(inputs.python-versions || '["3.10", "3.11", "3.12", "3.13", "3.14"]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +65,7 @@ jobs:
   build:
     # Confirms the sdist and wheel build with the pinned-secure build tooling,
     # and that the installed wheel (not the source tree) runs end to end.
+    if: github.event_name != 'workflow_dispatch' || inputs.run-build-check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

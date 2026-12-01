@@ -95,6 +95,9 @@ Logging and output
 - Added a job that builds the sdist and wheel, runs `twine check`, and runs the example from the installed wheel
 - Tests run with coverage, which must stay at or above 95%, and with deprecation and future warnings treated as errors
 - Added `.gitignore`
+- Manual runs ("Run workflow" in the Actions tab) now have options. The Python workflow can run a chosen list of Python
+  versions and skip the wheel build check. The Docker workflow builds and smoke-tests only by default and publishes to
+  GHCR only when `push` is ticked, with an optional extra image tag
 
 ## Tests
 
