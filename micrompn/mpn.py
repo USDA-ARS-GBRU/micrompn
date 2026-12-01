@@ -28,14 +28,15 @@ def ptEst_MPN(positive: np.array, tubes: np.array, amount: np.array) -> float:
     :type tubes: np.array
     :param amount: A vector of the dilution for each group of wells (smaller is more dilute) 
     :type amount: np.array
-    :return: _description_
+    :return: The maximum likelihood MPN estimate: 0 if all wells are negative, inf if all are positive
     :rtype: float
     """
 
-
     def scoreFnc(lambda_, positive, tubes, amount):
         # score function: Find root to maximize likelihood.
-        LHS = np.sum((positive * amount) / (1 - np.exp(-lambda_ * amount)))
+        # -expm1(-x) equals 1 - exp(-x) but stays accurate when x is tiny
+        # (very small amounts / dilutions), where 1 - exp(-x) rounds to 0.
+        LHS = np.sum((positive * amount) / -np.expm1(-lambda_ * amount))
         RHS = np.sum(tubes * amount)
         return LHS - RHS
 
@@ -47,7 +48,10 @@ def ptEst_MPN(positive: np.array, tubes: np.array, amount: np.array) -> float:
     elif all_positive:
         return float('inf')
     else:
-        res = root_scalar(scoreFnc, bracket=[1e-04, 1e+14],
+        # Search range scales with the amounts so that lambda * amount spans
+        # 1e-8 .. 1e8 for every dilution; the score is positive at the low end
+        # and negative at the high end unless all wells are positive/negative.
+        res = root_scalar(scoreFnc, bracket=[1e-08 / np.max(amount), 1e+08 / np.min(amount)],
                           args=(positive, tubes, amount),
                           method='brentq', rtol=1e-12, maxiter=10000)
         return res.root
@@ -82,7 +86,7 @@ def ptEstAdj_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.arr
             amount2 = amount ** 2
             amount3 = amount ** 3
             lambda_V = MPN * amount
-            one_or_more = 1 - np.exp(-lambda_V)
+            one_or_more = -np.expm1(-lambda_V)
             zi = tubes * one_or_more
             cosh_term = np.cosh(lambda_V) - 1
             D = np.sum((amount2 * zi) / (2 * cosh_term))
@@ -111,7 +115,7 @@ def logL_MPN(lambda_: float, positive: np.array, tubes: np.array, amount: np.arr
     """
     # log-likelihood
     lambda_amount = lambda_ * amount
-    first_term = positive * np.log(1 - np.exp(-lambda_amount))
+    first_term = positive * np.log(-np.expm1(-lambda_amount))
     second_term = (tubes - positive) * lambda_amount
     return np.sum(first_term - second_term)
 
@@ -153,7 +157,7 @@ def logLRroot_MPN(lambda_: float, lambda_hat: float, positive: np.array, tubes: 
     :type amount: np.array
     :param crit_val: The critical value for estimating the confidence limits
     :type crit_val: float
-    :return: _description_
+    :return: The log-likelihood ratio minus the critical value; zero at a confidence limit
     :rtype: float
     """
     # Find roots to get LR confidence limits
@@ -194,7 +198,7 @@ def jarvisCI_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.arr
     if not all_negative and not all_positive:
         exp_term = np.exp(-amount * MPN)
         numer = positive * amount ** 2 * exp_term
-        denom = (1 - exp_term) ** 2
+        denom = np.expm1(-amount * MPN) ** 2
         variance = 1 / np.sum(numer / denom)
 
     if all_negative:
@@ -202,9 +206,11 @@ def jarvisCI_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.arr
         UB = np.log(1 / sig_level) / np.sum(amount * tubes)
     elif all_positive:
         def fLB(LB):
-            return np.log(1 / sig_level) + np.sum(tubes * np.log(1 - np.exp(-amount * LB)))
+            return np.log(1 / sig_level) + np.sum(tubes * np.log(-np.expm1(-amount * LB)))
 
-        result = root_scalar(fLB, bracket=[1e-02, 1e+03], method='brentq', maxiter=1e+04)
+        # fLB increases with LB; scale the search range to the amounts
+        result = root_scalar(fLB, bracket=[1e-08 / np.max(amount), 1e+08 / np.min(amount)],
+                             method='brentq', maxiter=10000)
         LB = result.root
         UB = np.inf
     else:
@@ -250,12 +256,21 @@ def likeRatioCI_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.
         LB = jarvis_bounds['LB']
         UB = jarvis_bounds['UB']
     else:
-        result1 = root_scalar(logLRroot_MPN, bracket=[1e-04, MPN], method='brentq', maxiter=10000,
-                              args=(MPN, positive, tubes, amount, crit_val))
-        result2 = root_scalar(logLRroot_MPN, bracket=[MPN, 5 * MPN], method='brentq', maxiter=10000,
-                              args=(MPN, positive, tubes, amount, crit_val))
-        LB = result1.root
-        UB = result2.root
+        args = (MPN, positive, tubes, amount, crit_val)
+        # logLRroot is -crit_val at the MPN and rises on both sides of it, so
+        # widen each side until the function turns positive, then solve.
+        lower = MPN / 2
+        while logLRroot_MPN(lower, *args) < 0:
+            lower /= 2
+            if lower < 1e-300:
+                raise ValueError("could not bracket the lower confidence limit")
+        upper = MPN * 2
+        while logLRroot_MPN(upper, *args) < 0:
+            upper *= 2
+            if not np.isfinite(upper):
+                raise ValueError("could not bracket the upper confidence limit")
+        LB = root_scalar(logLRroot_MPN, bracket=[lower, MPN], method='brentq', maxiter=10000, args=args).root
+        UB = root_scalar(logLRroot_MPN, bracket=[MPN, upper], method='brentq', maxiter=10000, args=args).root
 
     return {'LB': LB, 'UB': UB}
 
@@ -288,7 +303,7 @@ def rarity_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.array
     if all_negative or all_positive:
         return 1
     else:
-        probs = 1 - np.exp(-MPN * amount)
+        probs = -np.expm1(-MPN * amount)
         positive_max = np.minimum(np.floor(probs * (tubes + 1)), tubes)
         most_prob_L = binom.pmf(positive_max, tubes, probs)
         actual_L = binom.pmf(positive, tubes, probs)
@@ -329,9 +344,6 @@ def checkInputs_mpn(positive: Union[list, np.array], tubes: Union[list,np.array]
     for datavect in [positive, tubes, amount]:
         if isMissing(datavect):
             raise ValueError("'positive', 'tubes', and 'amount' cannot have missing values")
-    # for datavect in [positive, tubes, amount]:
-    #    if not all(isinstance(i, (int, float)) for i in datavect):
-    #        raise TypeError("must be real number, not str")
     if any([t < 1 for t in tubes]) or any([t != round(t) for t in tubes]):
         raise ValueError("'tubes' must contain positive whole numbers")
     if any([p < 0 for p in positive]) or any([p != round(p) for p in positive]):
@@ -345,7 +357,7 @@ def checkInputs_mpn(positive: Union[list, np.array], tubes: Union[list,np.array]
         raise ValueError("'conf_level' must be a float")
     if conf_level <= 0 or conf_level >= 1:
         raise ValueError("'conf_level' must be between 0 & 1")
-    if any([p > t for p,t in zip(positive, tubes)]):
+    if any([p > t for p, t in zip(positive, tubes)]):
         raise ValueError("more positive tubes than possible")
 
 def mpn(positive: Union[List[int], np.array], tubes: Union[List[int], np.array], amount: Union[List[float], np.array], conf_level: float = 0.95, CI_method: str = "Jarvis") -> dict:
@@ -408,6 +420,8 @@ def mpn(positive: Union[List[int], np.array], tubes: Union[List[int], np.array],
              RI: The rarity index.
     :rtype: Dict[str, float]
     """
+    if CI_method not in ("Jarvis", "LR"):
+        raise ValueError("'CI_method' must be 'Jarvis' or 'LR'")
     checkInputs_mpn(positive=positive, tubes=tubes, amount=amount, conf_level=conf_level)
     positive_np = np.array(positive)
     tubes_np = np.array(tubes)
@@ -423,7 +437,7 @@ def mpn(positive: Union[List[int], np.array], tubes: Union[List[int], np.array],
         var_logMPN = jarvis["var_logMPN"]
         LB = jarvis["LB"]
         UB = jarvis["UB"]
-    elif CI_method == "LR":
+    else:  # CI_method == "LR"
         like_ratio = likeRatioCI_MPN(MPN=MPN, positive=positive_np, tubes=tubes_np, amount=amount_np, conf_level=conf_level)
         LB = like_ratio["LB"]
         UB = like_ratio["UB"]

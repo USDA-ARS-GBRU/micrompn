@@ -50,7 +50,7 @@ jobs:
           # exit-zero treats all other findings as warnings. The GitHub editor is 127 chars wide
           flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
       - name: Test with pytest
-        run: pytest
+        run: pytest --cov=micrompn --cov-report=term-missing -W error::DeprecationWarning -W error::FutureWarning
 
   build:
     # Confirms the sdist and wheel build with the pinned-secure build tooling,

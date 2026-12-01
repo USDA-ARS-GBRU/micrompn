@@ -6,3 +6,5 @@ dist/
 .venv/
 micrompn.log
 micrompn/_version.py
+.coverage
+htmlcov/

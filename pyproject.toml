@@ -35,6 +35,7 @@ dynamic = ["version"]
 [project.optional-dependencies]
 test = [
     "pytest>=9.0.3",
+    "pytest-cov",
     "flake8",
 ]
 
@@ -49,3 +50,10 @@ packages = ['micrompn']
 
 [tool.setuptools.package-data]
 micrompn = ["data/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
