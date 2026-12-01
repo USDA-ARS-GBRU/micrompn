@@ -1,7 +1,7 @@
+import itertools
+
 import numpy as np
 import pytest
-#from scipy.optimize import root_scalar
-#from scipy.stats import norm
 
 from micrompn import (
     ptEst_MPN,
@@ -106,7 +106,7 @@ def test_jarvisCI_MPN():
     result = jarvisCI_MPN(MPN, positive, tubes, amount, conf_level)
 
     assert isinstance(result, dict)
-    assert result == expected_output
+    assert result == pytest.approx(expected_output, rel=1e-12)
 
 def test_likeRatioCI_MPN():
     MPN = 74.22876396932874
@@ -185,9 +185,9 @@ def test_checkInputs_mpn():
         checkInputs_mpn(positive, tubes, [1, 0.1, 0.01, 0.1, 0.0001], conf_level)
     with pytest.raises(ValueError, match="'conf_level' must be a float"):
         checkInputs_mpn(positive, tubes, amount, "0.95")
-    with pytest.raises(ValueError, match="'conf_level' must be between 0 & 1"):
-        checkInputs_mpn(positive, tubes, amount, -0.5)
-        checkInputs_mpn(positive, tubes, amount, 1.5)
+    for bad_level in (-0.5, 1.5, 0.0, 1.0):
+        with pytest.raises(ValueError, match="'conf_level' must be between 0 & 1"):
+            checkInputs_mpn(positive, tubes, amount, bad_level)
     with pytest.raises(ValueError, match="more positive tubes than possible"):
         checkInputs_mpn([1, 6, 5, 0, 2], tubes, amount, conf_level)
 
@@ -232,3 +232,91 @@ def test_mpn():
     assert np.isclose(result["LB"], expected_output["LB"])
     assert np.isclose(result["UB"], expected_output["UB"])
     assert np.isclose(result["RI"], expected_output["RI"])
+
+
+# --- regression tests for numerical and validation fixes ---------------------
+
+def test_mpn_all_positive_has_finite_lower_bound():
+    # Used to raise TypeError (float maxiter) in scipy's root finder.
+    result = mpn([8, 8, 8], [8, 8, 8], [1, 0.1, 0.01])
+    assert result["MPN"] == float("inf")
+    assert np.isnan(result["MPN_adj"])
+    assert np.isfinite(result["LB"]) and result["LB"] > 0
+    assert result["UB"] == float("inf")
+    assert result["RI"] == 1
+
+
+def test_mpn_all_negative():
+    result = mpn([0, 0, 0], [8, 8, 8], [1, 0.1, 0.01])
+    assert result["MPN"] == 0
+    assert result["MPN_adj"] == 0
+    assert result["LB"] == 0
+    assert result["UB"] > 0
+
+
+@pytest.mark.parametrize("method", ["Jarvis", "LR"])
+@pytest.mark.parametrize("scale", [1e-14, 1e-9, 1.0, 1e3])
+def test_mpn_scales_inversely_with_amount(method, scale):
+    # Multiplying every amount by `scale` divides the density by `scale`. With the
+    # naive 1 - exp(-x) this broke for tiny amounts (answer pinned at the 1e-4 bound).
+    positive, tubes, amount = [8, 5, 1], [8, 8, 8], np.array([1, 0.1, 0.01])
+    base = mpn(positive, tubes, amount, CI_method=method)
+    scaled = mpn(positive, tubes, amount * scale, CI_method=method)
+    for key in ("MPN", "MPN_adj", "LB", "UB"):
+        assert scaled[key] * scale == pytest.approx(base[key], rel=1e-6), key
+    assert scaled["RI"] == pytest.approx(base["RI"], rel=1e-6)
+
+
+def test_ptEst_MPN_solves_the_score_equation():
+    positive, tubes, amount = np.array([10, 5, 1]), np.array([10, 10, 10]), np.array([0.1, 0.01, 0.001])
+    est = ptEst_MPN(positive, tubes, amount)
+    score = np.sum(positive * amount / -np.expm1(-est * amount)) - np.sum(tubes * amount)
+    assert score == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("tube_count", [2, 3, 4])
+def test_confidence_intervals_bracket_the_estimate_for_every_outcome(tube_count):
+    # Used to raise ValueError for LR intervals with e.g. positives [2, 0, 0] of 2 tubes.
+    amount = [1, 0.1, 0.01]
+    for positive in itertools.product(range(tube_count + 1), repeat=3):
+        positive = list(positive)
+        for method in ("Jarvis", "LR"):
+            result = mpn(positive, [tube_count] * 3, amount, CI_method=method)
+            assert result["LB"] <= result["MPN"] <= result["UB"], (positive, method)
+            assert 0 <= result["RI"] <= 1
+
+
+def test_likeRatioCI_MPN_upper_bound_beyond_five_times_the_estimate():
+    positive, tubes, amount = np.array([2, 0, 0]), np.array([2, 2, 2]), np.array([1, 0.1, 0.01])
+    est = ptEst_MPN(positive, tubes, amount)
+    bounds = likeRatioCI_MPN(est, positive, tubes, amount, 0.95)
+    assert bounds["UB"] > 5 * est
+    assert 0 < bounds["LB"] < est
+
+
+def test_mpn_rejects_unknown_ci_method():
+    with pytest.raises(ValueError, match="'CI_method' must be"):
+        mpn([5, 2, 0], [8, 8, 8], [1, 0.1, 0.01], 0.95, "bad")
+
+
+def test_mpn_accepts_numpy_and_list_input():
+    as_list = mpn([5, 2, 0], [8, 8, 8], [1, 0.1, 0.01])
+    as_array = mpn(np.array([5, 2, 0]), np.array([8, 8, 8]), np.array([1, 0.1, 0.01]))
+    assert as_list["MPN"] == pytest.approx(as_array["MPN"])
+
+
+def test_checkInputs_mpn_single_dilution():
+    checkInputs_mpn([1], [4], [0.1], 0.95)
+
+
+def test_ptEstAdj_MPN_special_cases():
+    positive, tubes, amount = np.array([0, 0]), np.array([4, 4]), np.array([1.0, 0.1])
+    assert ptEstAdj_MPN(0, positive, tubes, amount) == 0
+    assert np.isnan(ptEstAdj_MPN(float("inf"), positive, tubes, amount))
+
+
+def test_rarity_MPN_extremes():
+    amount = np.array([1.0, 0.1])
+    assert rarity_MPN(0, np.array([0, 0]), np.array([4, 4]), amount) == 1
+    assert rarity_MPN(float("inf"), np.array([4, 4]), np.array([4, 4]), amount) == 1
+

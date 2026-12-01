@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+micrompn.log
+micrompn/_version.py
+.coverage
+htmlcov/

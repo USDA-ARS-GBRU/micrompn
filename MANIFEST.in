@@ -1,1 +1,1 @@
-recursive-include micrompn/data/*
+recursive-include micrompn/data *

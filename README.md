@@ -130,13 +130,13 @@ plate_0, RFP_1_plate_1_shaking, A9, 3.78
 - After running MicroMPN the user will be provided with a CSV containing MPN estimates for each plate and sample
 
 ```
-plate sample           mpn           mpn_adj         upper         lower
-0    plate_0      0  1.005445e+08  9.220112e+07  2.295985e+08  2.295985e+08
-1    plate_1      1  1.124383e+08  1.029753e+08  2.609546e+08  2.609546e+08
-2    plate_2      2  3.388299e+07  2.797877e+07  6.811641e+07  6.811641e+07
-3    plate_3      3  7.636579e+06  6.877494e+06  1.828966e+07  1.828966e+07
-4    plate_4      4  7.515884e+05  6.752848e+05  1.195778e+06  1.195778e+06
-5    plate_5      5  1.032498e+04  9.468444e+03  1.668272e+04  1.668272e+04
+     plate sample          mpn      mpn_adj        upper        lower  rarity
+0  plate_0      1 8.423863e+07 7.648589e+07 2.053298e+08 3.455976e+07  1.0000
+1  plate_1      1 1.145339e+08 1.045051e+08 2.662960e+08 4.926103e+07  1.0000
+2  plate_2      1 3.389466e+07 2.798169e+07 6.814483e+07 1.685891e+07  0.0075
+3  plate_3      1 7.646785e+06 6.885935e+06 1.831758e+07 3.192197e+06  0.6357
+4  plate_4      1 3.477493e+07 2.862187e+07 8.233388e+07 1.468771e+07  0.1945
+5  plate_5      1 1.032498e+04 9.468447e+03 1.668273e+04 6.390156e+03  0.0000
 ```
 
 - The output contains the MPN, an MPN value corrected for bias due to the number of tubes used and the concentration and an upper and lower bound of the estimate. MicroMPN uses the 95% confidence bound estimation form Jarvis et al. 2010.
@@ -172,8 +172,8 @@ options:
                         in the data file
   --row_name ROW_NAME   The name of the column containing the plate row identifier in
                         the data file
-  --zero_padded         If present, the well value in the data file is treated as
-                        zero-padded, e.g. A01
+  --zero_padded         Deprecated and no longer needed: well names such as A1 and
+                        A01 are both accepted
   --trim_positives      If present, the list of positive wells will be trimmed to the
                         most dilute all positive dilution and the least dilute all
                         negative dilution. This helps if early dilutions have improbable
@@ -193,7 +193,7 @@ micrompn --wellmap micrompn/data/example1_mapfile.toml \
          --well_name plate_well \
          --plate_name plate_unique \
          --outfile test-output-cutoff6-trimmed.csv \
-         --trim_positive \
+         --trim_positives \
          --cutoff 6
 ```
 

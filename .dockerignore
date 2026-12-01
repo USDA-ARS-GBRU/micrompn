@@ -1,0 +1,8 @@
+# .git is intentionally kept: setuptools-scm derives the version from it.
+.github
+.venv
+**/__pycache__
+*.egg-info
+build
+dist
+*.log
