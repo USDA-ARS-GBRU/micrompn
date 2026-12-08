@@ -2,7 +2,7 @@
 # Build from the repository root:  docker build -f docker/Dockerfile .
 
 # ---- build stage: build a wheel from the checked-out source -----------------
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 # git is needed because setuptools-scm reads the version from the repository
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
@@ -14,7 +14,7 @@ RUN git config --global --add safe.directory /src \
     && python -m build --wheel --outdir /dist .
 
 # ---- runtime stage ------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 LABEL author="Adam Rivers"
 LABEL description="MicroMPN: Software for automating most probable number (MPN) estimates from laboratory microplates"
 
