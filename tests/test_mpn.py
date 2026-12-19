@@ -320,3 +320,37 @@ def test_rarity_MPN_extremes():
     assert rarity_MPN(0, np.array([0, 0]), np.array([4, 4]), amount) == 1
     assert rarity_MPN(float("inf"), np.array([4, 4]), np.array([4, 4]), amount) == 1
 
+
+def test_rarity_MPN_log_space_no_underflow_on_large_design():
+    positive = np.array([371] * 6 + [13] * 6)
+    tubes = np.full(12, 384)
+    amount = np.array([2.0 ** -i for i in range(12)])
+    est = ptEst_MPN(positive, tubes, amount)
+    ri = rarity_MPN(est, positive, tubes, amount)
+    assert ri > 0.0
+    assert np.isfinite(ri)
+    assert ri == pytest.approx(7.171006e-317, rel=1e-4)
+
+
+def test_ptEstAdj_MPN_tiny_amount_scale_invariance():
+    positive = np.array([8, 5, 1])
+    tubes = np.array([8, 8, 8])
+    amount = np.array([1.0, 0.1, 0.01])
+    base = mpn(positive, tubes, amount)
+    scale = 1e-120
+    scaled = mpn(positive, tubes, amount * scale)
+    assert np.isfinite(scaled["MPN_adj"])
+    assert scaled["MPN_adj"] * scale == pytest.approx(base["MPN_adj"], rel=1e-10)
+    assert scaled["MPN"] * scale == pytest.approx(base["MPN"], rel=1e-10)
+
+
+def test_ptEst_MPN_handles_very_large_tube_counts():
+    positive = np.array([1, 0])
+    tubes = np.array([10**9, 1])
+    amount = np.array([1.0, 0.1])
+    est = ptEst_MPN(positive, tubes, amount)
+    score = np.sum(positive * amount / -np.expm1(-est * amount)) - np.sum(tubes * amount)
+    assert np.isfinite(est) and est > 0
+    assert abs(score) / np.sum(tubes * amount) < 1e-10
+
+

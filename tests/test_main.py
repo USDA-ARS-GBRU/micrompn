@@ -120,6 +120,19 @@ def test_split_dataframe_keeps_order_of_first_appearance_and_numeric_samples():
     assert [list(g['value']) for g in groups] == [[1, 3], [2, 4]]
 
 
+def test_split_dataframe_does_not_collide_on_underscores():
+    df = pd.DataFrame({
+        'plate': ['A_1', 'A_1', 'A', 'A'],
+        'sample': ['2', '2', '1_2', '1_2'],
+        'value': [1.0, 2.0, 3.0, 4.0],
+    })
+    groups, names = split_dataframe(df)
+    assert len(groups) == 2
+    assert len(names) == 2
+    assert [(g['plate'].iloc[0], g['sample'].iloc[0]) for g in groups] == [('A_1', '2'), ('A', '1_2')]
+    assert [list(g['value']) for g in groups] == [[1.0, 2.0], [3.0, 4.0]]
+
+
 def test_count_above_cutoff():
     df = pd.DataFrame({
         'dilution': [1.0, 1.0, 1.0, 0.1, 0.1, 0.1],
@@ -404,6 +417,15 @@ def test_process_plate_names_the_failing_sample(tmp_path):
     plate_df = import_plate(path, "plate", "well", None, None, "rfu", False)
     with pytest.raises(ValueError, match="plate 'p', sample '7'"):
         process_plate(layout, plate_df, namespace(cutoff="high"))
+
+
+def test_process_plate_ignores_nan_dilutions(tmp_path):
+    layout = write_layout(tmp_path, LAYOUT.replace("3.dilution = 1e-2", ""))
+    rows = plate_rows("p", positives=(4, 2, 0))
+    result = process_plate(layout, import_plate(write_plate_csv(tmp_path, rows), "plate", "well", None, None, "rfu", False), namespace())
+    expected = micrompn.mpn([4, 2], [4, 4], [1.0, 0.1])
+    assert result["mpn"].iloc[0] == pytest.approx(expected["MPN"])
+    assert result["mpn_adj"].iloc[0] == pytest.approx(expected["MPN_adj"])
 
 
 def test_process_plate_samples_within_a_plate(tmp_path):
