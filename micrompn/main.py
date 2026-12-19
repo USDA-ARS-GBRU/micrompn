@@ -96,9 +96,15 @@ def split_dataframe(df: pd.DataFrame) -> Tuple[List[pd.DataFrame], np.ndarray]:
     :rtype: Tuple[List[pd.DataFrame], np.ndarray]
     """
     df['plate_sample'] = df["plate"].astype(str) + '_' + df['sample'].astype(str)
-    list_of_dfs = [group for _, group in df.groupby('plate_sample', sort=False)]
-    unique_samples = np.asarray(df['plate_sample'].unique(), dtype=object)
-    return list_of_dfs, unique_samples
+    list_of_dfs = []
+    unique_samples = []
+    for (plate, sample), group in df.groupby(
+        [df['plate'].astype(str), df['sample'].astype(str)],
+        sort=False,
+    ):
+        list_of_dfs.append(group)
+        unique_samples.append(f"{plate}_{sample}")
+    return list_of_dfs, np.asarray(unique_samples, dtype=object)
 
 
 def count_above_cutoff(df: pd.DataFrame, cutoff: float) -> np.ndarray:
@@ -270,7 +276,7 @@ def process_plate(wellmap_file: str, plate_df: pd.DataFrame, args: argparse.Name
     for df in list_of_dfs:
         plate, sample = df['plate'].iloc[0], str(df['sample'].iloc[0])
         try:
-            dilutions = np.sort(df['dilution'].unique())[::-1]
+            dilutions = np.sort(df['dilution'].dropna().unique())[::-1]
             positive = count_above_cutoff(df, args.cutoff)
             tubes = count_wells(df)
             if args.trim_positives:

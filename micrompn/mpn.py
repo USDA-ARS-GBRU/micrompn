@@ -48,13 +48,27 @@ def ptEst_MPN(positive: np.array, tubes: np.array, amount: np.array) -> float:
     elif all_positive:
         return float('inf')
     else:
-        # Search range scales with the amounts so that lambda * amount spans
-        # 1e-8 .. 1e8 for every dilution; the score is positive at the low end
-        # and negative at the high end unless all wells are positive/negative.
-        res = root_scalar(scoreFnc, bracket=[1e-08 / np.max(amount), 1e+08 / np.min(amount)],
-                          args=(positive, tubes, amount),
-                          method='brentq', rtol=1e-12, maxiter=10000)
-        return res.root
+        # Scale amounts so the largest dilution is 1.0 to avoid underflow/overflow,
+        # and widen the search bracket dynamically (e.g., when tube counts exceed 1e8).
+        scale = float(np.max(amount))
+        scaled_amount = amount / scale
+        lower = 1e-08
+        upper = 1e+08 / float(np.min(scaled_amount))
+        while scoreFnc(lower, positive, tubes, scaled_amount) < 0:
+            lower /= 10.0
+            if lower == 0.0:
+                raise ValueError("could not bracket the lower bound of the MPN estimate")
+        while scoreFnc(upper, positive, tubes, scaled_amount) > 0:
+            upper *= 10.0
+            if not np.isfinite(upper):
+                raise ValueError("could not bracket the upper bound of the MPN estimate")
+        # Solve in log(lambda) space so precision stays relative even when tubes > 1e8.
+        res = root_scalar(
+            lambda log_lambda: scoreFnc(math.exp(log_lambda), positive, tubes, scaled_amount),
+            bracket=[math.log(lower), math.log(upper)],
+            method='brentq', xtol=1e-12, rtol=1e-12, maxiter=10000,
+        )
+        return math.exp(res.root) / scale
 
 
 def ptEstAdj_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.array) -> float:
@@ -83,9 +97,14 @@ def ptEstAdj_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.arr
         with np.errstate(divide='ignore', over='ignore', invalid='ignore'):
             # np warning context is used because bias correction method produces overflow values of 
             # cosh and sinh for large MPN that don't appreciably effect the fianl result but are to large to compute
-            amount2 = amount ** 2
-            amount3 = amount ** 3
-            lambda_V = MPN * amount
+            # Rescale amount by max(amount) (and MPN by max(amount)) so amount**2
+            # and amount**3 never underflow for tiny dilutions (exact scale invariance).
+            scale = float(np.max(amount))
+            scaled_amount = amount / scale
+            scaled_mpn = MPN * scale
+            amount2 = scaled_amount ** 2
+            amount3 = scaled_amount ** 3
+            lambda_V = scaled_mpn * scaled_amount
             one_or_more = -np.expm1(-lambda_V)
             zi = tubes * one_or_more
             cosh_term = np.cosh(lambda_V) - 1
@@ -96,7 +115,7 @@ def ptEstAdj_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.arr
             wi2 = np.sum(wi2)
             wi3 = amount3 / (one_or_more * cosh_term * (D ** 2))
             wi = wi1 * wi2 - wi3
-            return MPN - 0.5 * np.sum(wi * zi * np.exp(-lambda_V))
+            return (scaled_mpn - 0.5 * np.sum(wi * zi * np.exp(-lambda_V))) / scale
 
 
 def logL_MPN(lambda_: float, positive: np.array, tubes: np.array, amount: np.array) -> float:
@@ -305,9 +324,9 @@ def rarity_MPN(MPN: float, positive: np.array, tubes: np.array, amount: np.array
     else:
         probs = -np.expm1(-MPN * amount)
         positive_max = np.minimum(np.floor(probs * (tubes + 1)), tubes)
-        most_prob_L = binom.pmf(positive_max, tubes, probs)
-        actual_L = binom.pmf(positive, tubes, probs)
-        rarity = np.prod(actual_L) / np.prod(most_prob_L)
+        log_most_prob_L = binom.logpmf(positive_max, tubes, probs)
+        log_actual_L = binom.logpmf(positive, tubes, probs)
+        rarity = float(np.exp(np.sum(log_actual_L - log_most_prob_L)))
         return rarity
 
 def isMissing(x: Union[list, np.array]) -> bool:
@@ -411,8 +430,8 @@ def mpn(positive: Union[List[int], np.array], tubes: Union[List[int], np.array],
     :return: A dictionary with these values:
              MPN: The most probable number point estimate for microbial density (concentration).
              MPN_adj: The bias-adjusted point estimate for MPN.
-             variance: The estimated variance (see Jarvis et al.) of the MPN estimate if CI_method = "Jarvis". If all tubes are positive or all negative, variance will be NA. If CI_method is not "Jarvis", variance will be NA.
-             var_log: The estimated variance of the natural log of the MPN estimate (see Jarvis et al.) using the Delta Method. If all tubes are positive or all negative, var_log will be NA. If CI_method is not "Jarvis", var_log will be NA.
+             variance: The estimated variance (see Jarvis et al.) of the MPN estimate if CI_method = "Jarvis". If all tubes are positive or all negative, variance will be NaN. If CI_method is not "Jarvis", variance will be None.
+             var_log: The estimated variance of the natural log of the MPN estimate (see Jarvis et al.) using the Delta Method. If all tubes are positive or all negative, var_log will be NaN. If CI_method is not "Jarvis", var_log will be None.
              conf_level: The confidence level used.
              CI_method: The confidence interval method used.
              LB: The lower bound of the confidence interval.
